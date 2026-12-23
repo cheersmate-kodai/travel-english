@@ -180,6 +180,15 @@ main{padding:14px max(16px,env(safe-area-inset-right,0px)) calc(96px + env(safe-
 }
 
 /* ---- practice ---- */
+.pick{margin-top:16px;display:grid;gap:8px;max-width:640px}
+.pick>*{min-width:0}
+.pick .lb{font-size:12px;font-weight:700;color:var(--muted)}
+.pick .seg{justify-self:start;max-width:100%}
+.pcat{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;padding:2px 0}
+.pcat::-webkit-scrollbar{display:none}
+.pcat button{flex:none;font:inherit;font-size:13px;font-weight:700;padding:8px 13px;border-radius:999px;background:var(--surface);border:1.5px solid var(--line);color:var(--ink);white-space:nowrap;cursor:pointer}
+.pcat button[aria-pressed="true"]{background:var(--btn);color:var(--btn-ink);border-color:transparent}
+.pcat small{margin-left:5px;font-size:11px;font-weight:700;opacity:.65}
 .flash{background:var(--surface);border-radius:22px;box-shadow:0 6px 24px rgba(3,17,71,.08);padding:22px 20px;margin-top:14px;display:grid;gap:14px;max-width:640px}
 .flash .meta{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--muted)}
 .flash .q{font-size:21px;font-weight:900;line-height:1.5;text-wrap:balance}
@@ -611,18 +620,40 @@ function searchView(){
   view.classList.toggle("quiz",quiz);view.classList.toggle("quizA",quizA);
 }
 let deck=[],pos=0,shown=false,pScope=store.get("pscope","y");
+/* 練習カテゴリー: pCat = "all" | "airport" | "airport-2" */
+let pCat=String(store.get("pcat","all")), pScroll=0;
+const inCat=(p,c)=>c==="all"||D[p.si].id===c||`${D[p.si].id}-${p.ji}`===c;
+const pItems=(c=pCat)=>ALL.filter(p=>p.w===pScope&&inCat(p,c));
+const pScene=()=>pCat.split("-")[0];
+function fixCat(){if(!pItems().length)pCat=pItems(pScene()).length?pScene():"all";}
+function catPicker(){
+  const left=c=>{const n=pItems(c).filter(p=>!learned.has(p.id)).length;return `<small>${n?"残り"+n:"✓"}</small>`;};
+  const b=(c,l,on,cnt)=>`<button data-act="pcat" data-c="${c}" aria-pressed="${on}">${esc(l)}${cnt?left(c):""}</button>`;
+  const sc=D.find(d=>d.id===pScene());
+  let h=`<div class="pick"><div class="lb">カテゴリーを選ぶ</div><div class="seg" role="group" aria-label="場所">${b("all","すべて",pCat==="all")}${D.map(d=>b(d.id,d.name,!!sc&&sc.id===d.id)).join("")}</div>`;
+  if(sc)h+=`<div class="pcat" role="group" aria-label="${sc.name}の場面">${b(sc.id,sc.name+"ぜんぶ",pCat===sc.id,1)}${sc.subs.map(([sn],ji)=>pItems(`${sc.id}-${ji}`).length?b(`${sc.id}-${ji}`,sn,pCat===`${sc.id}-${ji}`,1):"").join("")}</div>`;
+  return h+`</div>`;
+}
 function buildDeck(){
-  const pool=ALL.filter(p=>p.w===pScope&&!learned.has(p.id));
+  const pool=pItems().filter(p=>!learned.has(p.id));
   deck=pool.sort(()=>Math.random()-.5);pos=0;shown=false;
 }
+function keepScroll(){
+  const r=view.querySelector(".pcat");if(!r)return;
+  r.scrollLeft=pScroll;
+  const on=r.querySelector('[aria-pressed="true"]');
+  if(on){const a=on.getBoundingClientRect(),b=r.getBoundingClientRect();if(a.left<b.left||a.right>b.right)r.scrollLeft+=a.left-b.left-(b.width-a.width)/2;}
+  pScroll=r.scrollLeft;r.addEventListener("scroll",()=>{pScroll=r.scrollLeft},{passive:true});
+}
 function practiceView(){
+  fixCat();
   if(!deck.length||pos>=deck.length)buildDeck();
-  const total=ALL.filter(p=>p.w===pScope).length, left=ALL.filter(p=>p.w===pScope&&!learned.has(p.id)).length;
+  const total=pItems().length, left=pItems().filter(p=>!learned.has(p.id)).length;
   let h=`<section class="hero" style="grid-template-columns:1fr"><div><div class="k">PRACTICE</div><h1>フラッシュカード</h1><p>日本語を見て英語を言ってみて、「答えを見る」で確認。言えたら「覚えた」で次へ。</p>
    <div class="meta"><span><b>${total-left}</b>/ ${total} 覚えた</span></div></div></section>
-   <div class="tools" style="margin-top:14px"><div class="seg" role="group" aria-label="練習するフレーズ"><button data-act="pscope" data-f="y" aria-pressed="${pScope==="y"}">自分が言う英語</button><button data-act="pscope" data-f="s" aria-pressed="${pScope==="s"}">相手の質問に答える</button></div></div>`;
+   <div class="tools" style="margin-top:14px"><div class="seg" role="group" aria-label="練習するフレーズ"><button data-act="pscope" data-f="y" aria-pressed="${pScope==="y"}">自分が言う英語</button><button data-act="pscope" data-f="s" aria-pressed="${pScope==="s"}">相手の質問に答える</button></div></div>`+catPicker();
   const p=deck[pos];
-  if(!p){view.innerHTML=h+`<div class="flash"><div class="q">ぜんぶ覚えました 🎉</div><p style="margin:0;color:var(--muted)">「覚えた」をリセットすると、もう一度最初から練習できます。</p><button class="btn no" data-act="reset">「覚えた」をリセット</button></div>`;return;}
+  if(!p){view.innerHTML=h+`<div class="flash"><div class="q">${pCat==="all"?"ぜんぶ覚えました 🎉":"このカテゴリーは、ぜんぶ覚えました 🎉"}</div><p style="margin:0;color:var(--muted)">${pCat==="all"?"":"別のカテゴリーを選ぶか、"}「覚えた」をリセットすると、もう一度練習できます。</p><button class="btn no" data-act="reset">${pCat==="all"?"":"このカテゴリーの"}「覚えた」をリセット</button></div>`;view.classList.remove("quiz","quizA");keepScroll();return;}
   const isS=p.w==="s";
   const qText=isS?p.ens[0]:p.jp;
   const answer=isS?(p.ans||[]).map(([e,j])=>`<div class="en"><span class="t">${fmt(e)}</span>${spkBtn(e)}</div><small style="color:var(--muted);margin-top:-4px">${esc(j)}</small>`).join(""):
@@ -634,7 +665,7 @@ function practiceView(){
     ${isS?`<div style="display:flex;gap:8px;align-items:center;margin-top:6px"><small style="color:var(--muted)">${esc(p.jp)}</small>${spkBtn(qText)}</div>`:""}</div>
     <div class="a">${shown?answer:`<div class="hidden">頭の中で言ってみてから ↓</div>`}</div>
     ${shown?`<div class="row2"><button class="btn no" data-act="next">もう一回</button><button class="btn yes" data-act="got" data-id="${p.id}">${ICON.chk}覚えた</button></div>`:`<button class="btn go" data-act="show">答えを見る</button>`}</div>`;
-  view.innerHTML=h;view.classList.remove("quiz","quizA");
+  view.innerHTML=h;view.classList.remove("quiz","quizA");keepScroll();
 }
 
 /* ---- nav ---- */
@@ -674,10 +705,11 @@ document.addEventListener("click",e=>{
   if(a==="quiz"){quiz=!quiz;store.set("quiz",quiz);el.setAttribute("aria-pressed",quiz);view.classList.toggle("quiz",quiz);view.querySelectorAll(".en.show").forEach(x=>x.classList.remove("show"));return;}
   if(a==="quizA"){quizA=!quizA;store.set("quizA",quizA);el.setAttribute("aria-pressed",quizA);view.classList.toggle("quizA",quizA);view.querySelectorAll(".ans .r.show").forEach(x=>x.classList.remove("show"));return;}
   if(a==="pscope"){pScope=el.dataset.f;store.set("pscope",pScope);deck=[];render();return;}
+  if(a==="pcat"){if(el.dataset.c.split("-")[0]!==pScene())pScroll=0;pCat=el.dataset.c;store.set("pcat",pCat);deck=[];render();return;}
   if(a==="show"){shown=true;render();return;}
   if(a==="next"){pos++;shown=false;render();return;}
   if(a==="got"){learned.add(el.dataset.id);store.set("learned",[...learned]);pos++;shown=false;render();return;}
-  if(a==="reset"){learned.clear();store.set("learned",[]);deck=[];render();return;}
+  if(a==="reset"){pItems().forEach(p=>learned.delete(p.id));store.set("learned",[...learned]);deck=[];render();return;}
 });
 document.addEventListener("keydown",e=>{
   if(current()!=="practice"||query||e.target.tagName==="INPUT")return;
